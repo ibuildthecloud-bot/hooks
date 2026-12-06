@@ -92,8 +92,7 @@ func TestWatcherKeepsEntriesOfDirectoryThatBecomesUnreadable(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(root, "app.go"), []byte("package app\n"))
 
-	batch := waitForBatchAllowingErrors(t, w, 2*time.Second)
-	assertChange(t, batch, "app.go", Created)
+	batch := waitForChangeAllowingErrors(t, w, "app.go", Created)
 	assertNoChange(t, batch, "locked/inside.go")
 	if _, ok := batch.Snapshot["locked/inside.go"]; !ok {
 		t.Fatalf("snapshot dropped the unreadable directory's entry: %#v", batch.Snapshot)
@@ -103,8 +102,7 @@ func TestWatcherKeepsEntriesOfDirectoryThatBecomesUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(locked, "inside.go"), []byte("package inside // changed\n"))
-	batch = waitForBatchAllowingErrors(t, w, 2*time.Second)
-	assertChange(t, batch, "locked/inside.go", Modified)
+	waitForChangeAllowingErrors(t, w, "locked/inside.go", Modified)
 }
 
 // An unreadable directory is reported once while it stays unreadable, not on
@@ -164,25 +162,29 @@ func TestWatcherWatchesDirectoriesAfterUnreadableOne(t *testing.T) {
 	defer w.Close()
 
 	writeFile(t, filepath.Join(root, "b", "x.go"), []byte("package b\n"))
-	batch := waitForBatchAllowingErrors(t, w, 2*time.Second)
-	assertChange(t, batch, "b/x.go", Created)
+	waitForChangeAllowingErrors(t, w, "b/x.go", Created)
 }
 
-func waitForBatchAllowingErrors(t *testing.T, w *Watcher, timeout time.Duration) Batch {
+func waitForChangeAllowingErrors(t *testing.T, w *Watcher, path string, kind ChangeKind) Batch {
 	t.Helper()
-	deadline := time.After(timeout)
+	deadline := time.After(2 * time.Second)
 	for {
 		select {
 		case batch, ok := <-w.Batches():
 			if !ok {
 				t.Fatal("batches channel closed")
 			}
-			if len(batch.Changes) > 0 {
-				return batch
+			for _, change := range batch.Changes {
+				if change.Path == path && change.Kind == kind {
+					return batch
+				}
 			}
-		case <-w.Errors():
+		case _, ok := <-w.Errors():
+			if !ok {
+				t.Fatal("errors channel closed")
+			}
 		case <-deadline:
-			t.Fatal("timed out waiting for batch")
+			t.Fatalf("timed out waiting for %s change for %q", kind, path)
 		}
 	}
 }

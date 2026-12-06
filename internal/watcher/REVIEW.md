@@ -11,3 +11,6 @@
 - Ignore directory size and mtime when diffing snapshots. Directory metadata
   can change independently of the watched files, causing false modifications
   when comparing against a persisted checkpoint.
+- Wait for the expected path and change kind in permission-transition tests.
+  A rescan can report the directory's mode change in a separate batch from
+  a file creation or edit.
